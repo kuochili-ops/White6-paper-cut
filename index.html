@@ -247,8 +247,42 @@ const STEPS=[
  ['完成！','白六坐好了。每道插槽都插到底、互相咬緊，整隻不用一滴膠。']
 ];
 if(ERR.length)console.warn('紙模檢查：',ERR);
-// ---------- 3D ----------
-const dog=new T.Group();dog.name='BaiLiu_paper';const parts=[];
+let step=8,explode=false,t0=performance.now();
+let dog=null,parts=[],sc=null,shd=null,ctl=null,cam=null,R=null;
+// ---------- step UI ----------
+const dots=$('dots');dots.innerHTML=STEPS.map(()=>'<i></i>').join('');
+// 語音旁白：瀏覽器內建語音合成，選繁中（台灣）語音
+const synth=window.speechSynthesis;let voiceOn=false;
+const pickVoice=()=>{try{const vs=synth.getVoices();return vs.find(v=>/zh[-_]TW/i.test(v.lang))||vs.find(v=>/zh[-_](HK|Hant)/i.test(v.lang))||vs.find(v=>/^zh/i.test(v.lang))}catch(e){return null}};
+let vTimer=0;try{synth&&synth.addEventListener&&synth.addEventListener('voiceschanged',()=>{})}catch(e){}
+const vmsg=t=>{$('vmsg').textContent=t};
+// iPhone：先播一段無聲音訊，讓聲音走「媒體」通道，靜音模式下旁白也比較能出聲
+let keepAlive=null;const silentURL=(()=>{try{const n=4000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+ w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
+ return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}catch(e){return null}})();
+function unlockAudio(on){try{if(on){if(!keepAlive&&silentURL){keepAlive=new Audio(silentURL);keepAlive.loop=true;keepAlive.setAttribute('playsinline','')}keepAlive&&keepAlive.play().catch(()=>{})}else if(keepAlive)keepAlive.pause()}catch(e){}}
+function speak(){if(!voiceOn||!synth)return;try{if(synth.speaking||synth.pending)synth.cancel();synth.resume&&synth.resume();
+ const u=new SpeechSynthesisUtterance(`${step<8?'第'+step+'步，':''}${STEPS[step-1][0]}。${STEPS[step-1][1]}`);u.lang='zh-TW';const v=pickVoice();if(v)u.voice=v;u.rate=.95;u.volume=1;
+ let started=false;u.onstart=()=>{started=true;vmsg('旁白朗讀中…')};u.onend=()=>{if(started)vmsg('')};u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled')vmsg('旁白播放失敗（'+e.error+'）。')};
+ synth.speak(u);clearTimeout(vTimer);vTimer=setTimeout(()=>{if(!started&&voiceOn)vmsg('沒聽到旁白？iPhone 請先關掉側邊的靜音開關、把音量調大；如果還是沒有聲音，可能是這個 App 不支援網頁語音，請用 Safari 開啟這個頁面。')},2500)}
+ catch(e){vmsg('這台裝置無法播放旁白。')}}
+if(!synth){$('voice').disabled=true;$('voice').textContent='此裝置不支援旁白';vmsg('這個瀏覽器沒有語音功能，請用 Safari 或 Chrome 開啟。')}
+function go(i,talk){step=Math.max(1,Math.min(8,i));t0=performance.now();
+ const used=DEF.filter(d=>d.st===step).map(d=>`${d.n}. ${d.nm}${d.q>1?'×'+d.q:''}`).join('、');
+ $('sN').textContent=step;$('sT').textContent=STEPS[step-1][0];$('sP').textContent=STEPS[step-1][1];
+ $('sU').textContent=step<8?'用到：'+used:'共 12 種、21 片零件';
+ [...dots.children].forEach((d,k)=>d.className=k<step?'on':'');
+ if(R)$('capS').textContent=`步驟 ${step}／8 · 拖曳旋轉、雙指縮放`;
+ $('prev').disabled=step===1;$('next').textContent=step===8?'從頭開始 ↺':'下一步 →';if(talk)speak()}
+$('prev').onclick=()=>go(step-1,1);$('next').onclick=()=>go(step===8?1:step+1,1);
+$('voice').onclick=e=>{voiceOn=!voiceOn;e.currentTarget.setAttribute('aria-pressed',voiceOn);e.currentTarget.textContent='旁白：'+(voiceOn?'開':'關');unlockAudio(voiceOn);if(voiceOn){vmsg('');speak()}else{vmsg('');try{synth.cancel()}catch(_){}}};
+$('ex').onclick=e=>{explode=!explode;e.target.textContent='爆炸圖：'+(explode?'開':'關')};
+$('rot').onclick=e=>{if(!ctl)return;ctl.autoRotate=!ctl.autoRotate;e.target.textContent='自動旋轉：'+(ctl.autoRotate?'開':'關')};
+addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea'))return;if(e.key==='ArrowRight')go(step+1,1);if(e.key==='ArrowLeft')go(step-1,1)});
+go(8);
+// ---------- 3D（包起來：裝置不能顯示 3D 時，其他功能照常） ----------
+try{
+dog=new T.Group();dog.name='BaiLiu_paper';
 const mats=c=>[new T.MeshStandardMaterial({color:COL[c][0],roughness:.92,side:T.DoubleSide}),new T.MeshStandardMaterial({color:COL[c][1],roughness:.95})];
 const geo=pts=>{const g=new T.ExtrudeGeometry(new T.Shape(pts.map(p=>new T.Vector2(p[0],p[1]))),{depth:TH,bevelEnabled:false,curveSegments:4});g.translate(0,0,-TH/2);return g};
 const dotM=new T.MeshStandardMaterial({color:0x1d1612,roughness:.4});
@@ -259,16 +293,15 @@ INST.forEach(I=>{const d=I.d,m=new T.Mesh(geo(I.sh),mats(d.c));m.name=d.nm;let p
  if(I.k==='X'){m.rotation.y=-Math.PI/2;pos=new T.Vector3(I.x,0,0);ex[2]*=I.s}
  if(I.k==='F'){m.rotation.x=Math.PI/2;pos=new T.Vector3(0,FLOOR/2,0)}
  m.position.copy(pos);dog.add(m);parts.push({o:m,d,home:pos.clone(),ex:new T.Vector3(...ex)})});
-const cv=$('c'),R=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));
-const sc=new T.Scene(),cam=new T.PerspectiveCamera(36,1,.1,200);
+const cv=$('c');R=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));
+sc=new T.Scene();cam=new T.PerspectiveCamera(36,1,.1,200);
 sc.add(new T.HemisphereLight(0xfffaf0,0x8a7a66,.85));
 const L1=new T.DirectionalLight(0xffffff,.95);L1.position.set(7,12,-9);sc.add(L1);const L2=new T.DirectionalLight(0xffffff,.35);L2.position.set(-8,5,8);sc.add(L2);
-const shd=new T.Mesh(new T.CircleGeometry(4,48),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.07}));shd.rotation.x=-Math.PI/2;shd.position.set(-.2,-.01,0);sc.add(shd);
+shd=new T.Mesh(new T.CircleGeometry(4,48),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.07}));shd.rotation.x=-Math.PI/2;shd.position.set(-.2,-.01,0);sc.add(shd);
 dog.position.x=.45;sc.add(dog);
-const ctl=new T.OrbitControls(cam,cv);ctl.enableDamping=true;ctl.autoRotate=false;ctl.autoRotateSpeed=1.4;ctl.target.set(0,5.6,0);ctl.maxPolarAngle=1.55;ctl.minDistance=6;ctl.maxDistance=42;
+ctl=new T.OrbitControls(cam,cv);ctl.enableDamping=true;ctl.autoRotate=false;ctl.autoRotateSpeed=1.4;ctl.target.set(0,5.6,0);ctl.maxPolarAngle=1.55;ctl.minDistance=6;ctl.maxDistance=42;
 function fit(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;const d=Math.max(18,18*(1.1/cam.aspect));cam.position.set(d*.38,d*.24,-d*.92);cam.updateProjectionMatrix()}
 const ro=new ResizeObserver(fit);ro.observe(cv);fit();
-let step=8,explode=false,t0=performance.now();
 const ease=x=>1-Math.pow(1-Math.min(1,Math.max(0,x)),3);
 (function loop(now){requestAnimationFrame(loop);const k=ease((now-t0)/900);
  parts.forEach(p=>{const vis=p.d.st<=step;p.o.visible=vis;if(!vis)return;
@@ -276,32 +309,7 @@ const ease=x=>1-Math.pow(1-Math.min(1,Math.max(0,x)),3);
   const from=cur?p.home.clone().addScaledVector(p.ex,explode?1:1.4):tgt;p.o.position.lerpVectors(from,tgt,cur?k:1);
   p.o.material[0].emissive.setHex(cur?0x3a1a10:0)});
  ctl.update();R.render(sc,cam)})(t0);
-// ---------- step UI ----------
-const dots=$('dots');dots.innerHTML=STEPS.map(()=>'<i></i>').join('');
-// 語音旁白：瀏覽器內建語音合成，選繁中（台灣）語音
-const synth=window.speechSynthesis;let voiceOn=false;
-const pickVoice=()=>{try{const vs=synth.getVoices();return vs.find(v=>/zh[-_]TW/i.test(v.lang))||vs.find(v=>/zh[-_](HK|Hant)/i.test(v.lang))||vs.find(v=>/^zh/i.test(v.lang))}catch(e){return null}};
-let vTimer=0;try{synth&&synth.addEventListener&&synth.addEventListener('voiceschanged',()=>{})}catch(e){}
-const vmsg=t=>{$('vmsg').textContent=t};
-function speak(){if(!voiceOn||!synth)return;try{if(synth.speaking||synth.pending)synth.cancel();synth.resume&&synth.resume();
- const u=new SpeechSynthesisUtterance(`${step<8?'第'+step+'步，':''}${STEPS[step-1][0]}。${STEPS[step-1][1]}`);u.lang='zh-TW';const v=pickVoice();if(v)u.voice=v;u.rate=.95;u.volume=1;
- let started=false;u.onstart=()=>{started=true;vmsg('')};u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled')vmsg('旁白播放失敗（'+e.error+'）。')};
- synth.speak(u);clearTimeout(vTimer);vTimer=setTimeout(()=>{if(!started&&voiceOn)vmsg('沒聽到旁白？iPhone 請先關掉側邊的靜音開關、把音量調大；如果還是沒有聲音，可能是這個 App 不支援網頁語音，請用 Safari 開啟這個頁面。')},2500)}
- catch(e){vmsg('這台裝置無法播放旁白。')}}
-if(!synth){$('voice').disabled=true;$('voice').textContent='此裝置不支援旁白';vmsg('這個瀏覽器沒有語音功能，請用 Safari 或 Chrome 開啟。')}
-function go(i,talk){step=Math.max(1,Math.min(8,i));t0=performance.now();
- const used=DEF.filter(d=>d.st===step).map(d=>`${d.n}. ${d.nm}${d.q>1?'×'+d.q:''}`).join('、');
- $('sN').textContent=step;$('sT').textContent=STEPS[step-1][0];$('sP').textContent=STEPS[step-1][1];
- $('sU').textContent=step<8?'用到：'+used:'共 12 種、21 片零件';
- [...dots.children].forEach((d,k)=>d.className=k<step?'on':'');
- $('capS').textContent=`步驟 ${step}／8 · 拖曳旋轉、雙指縮放`;
- $('prev').disabled=step===1;$('next').textContent=step===8?'從頭開始 ↺':'下一步 →';if(talk)speak()}
-$('prev').onclick=()=>go(step-1,1);$('next').onclick=()=>go(step===8?1:step+1,1);
-$('voice').onclick=e=>{voiceOn=!voiceOn;e.currentTarget.setAttribute('aria-pressed',voiceOn);e.currentTarget.textContent='旁白：'+(voiceOn?'開':'關');if(voiceOn){vmsg('');speak()}else{vmsg('');try{synth.cancel()}catch(_){}}};
-$('ex').onclick=e=>{explode=!explode;e.target.textContent='爆炸圖：'+(explode?'開':'關')};
-$('rot').onclick=e=>{ctl.autoRotate=!ctl.autoRotate;e.target.textContent='自動旋轉：'+(ctl.autoRotate?'開':'關')};
-addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea'))return;if(e.key==='ArrowRight')go(step+1,1);if(e.key==='ArrowLeft')go(step-1,1)});
-go(8);
+}catch(e){console.warn(e);const c=$('capS');if(c)c.textContent='這台裝置無法顯示 3D 預覽，步驟說明、旁白和下載仍可使用。';dog=null;R=null}
 // ---------- templates ----------
 const bb=P=>{let a=1e9,b=1e9,c=-1e9,e=-1e9;P.forEach(([x,y])=>{a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);e=Math.max(e,y)});return{x:a,y:b,w:c-a,h:e-b}};
 // 畫一片：s = 每單位的長度（px 或 mm），w = 插槽寬（單位），mir = 左右翻面
@@ -342,7 +350,7 @@ const wrap=(t,n)=>{const o=[];let l='';for(const ch of t){l+=ch;if(l.length>=n){
 const para=(x,y,t,width,sz=3.6,lh=1.55,c)=>{const L=wrap(t,Math.floor(width/sz));return{svg:L.map((l,i)=>tx(x,y+i*sz*lh,l,sz,400,c)).join(''),h:L.length*sz*lh}};
 const A4=(body)=>`<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297"><rect width="210" height="297" fill="#fff"/>${body}</svg>`;
 let R2=null;// 只建一個離屏繪圖器，重複使用，避免手機 WebGL 數量上限
-function renderStep(k,size){if(!R2){R2=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});R2.setPixelRatio(1)}R2.setSize(size,size,false);
+function renderStep(k,size){if(!dog){const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d');g.fillStyle='#f6f1e8';g.fillRect(0,0,size,size);g.fillStyle='#8a1e3a';g.font=`bold ${size/5}px sans-serif`;g.textAlign='center';g.fillText(k,size/2,size/1.7);return c}if(!R2){R2=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});R2.setPixelRatio(1)}R2.setSize(size,size,false);
  const c2=new T.PerspectiveCamera(34,1,.1,200),d=19;c2.position.set(d*.38,d*.24,-d*.92);c2.lookAt(.2,5.6,0);if(k<=2){c2.position.multiplyScalar(.55);c2.position.y+=4;c2.lookAt(.6,k===1?9:7.5,0)}
  parts.forEach(p=>{p.o.visible=p.d.st<=k;p.o.position.copy(p.home);p.o.material[0].emissive.setHex(p.d.st===k&&k<8?0x5a2010:0)});
  const bg=sc.background;sc.background=new T.Color(0xffffff);shd.visible=k>=7;R2.render(sc,c2);sc.background=bg;shd.visible=true;
@@ -407,7 +415,7 @@ async function save(name,blob){const m=$('msg');
  if(!window.claude){try{const u=URL.createObjectURL(blob instanceof Blob?blob:new Blob([blob])),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);m.textContent='已下載 '+name}catch(e){m.textContent='下載失敗：'+(e&&e.message||e)}return}
  try{const d=await claude.use('downloads');if(!d){m.textContent='此環境無法下載。';return}await d.save({filename:name,data:blob});m.textContent='已下載 '+name}catch(e){m.textContent=e&&e.code==='declined'?'已取消下載':'下載失敗：'+(e&&e.message||e)}}
 $('dlT').onclick=()=>{const {pages,u}=pack(),enc=new TextEncoder();save(`bailiu_template_${mm}cm.zip`,zip(pages.map((pg,i)=>[`bailiu_${mm}cm_p${i+1}.svg`,enc.encode(sheetSVG(pg,u,i+1,pages.length))])));$('build').scrollIntoView({behavior:'smooth'})};
-$('dl').onclick=()=>{const keep=parts.map(p=>[p.o.position.clone(),p.o.visible]);parts.forEach(p=>{p.o.visible=true;p.o.position.copy(p.home)});
+$('dl').onclick=()=>{if(!dog){$('msg').textContent='這台裝置無法產生 3D 模型檔。';return}const keep=parts.map(p=>[p.o.position.clone(),p.o.visible]);parts.forEach(p=>{p.o.visible=true;p.o.position.copy(p.home)});
  new T.GLTFExporter().parse(dog,glb=>{parts.forEach((p,i)=>{p.o.position.copy(keep[i][0]);p.o.visible=keep[i][1]});save('bailiu_paper_glb.zip',zip([['bailiu_paper.glb',new Uint8Array(glb)]]))},{binary:true})};
 }
 </script>
